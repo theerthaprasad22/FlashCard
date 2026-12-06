@@ -7,6 +7,7 @@ than trickling back continuously.
 """
 import threading
 from datetime import datetime, timedelta
+from time import monotonic
 from uuid import UUID
 
 from app.exceptions import RateLimitExceededException
@@ -44,3 +45,24 @@ class DeckUploadRateLimiter:
 
 
 rate_limiter = DeckUploadRateLimiter()
+
+
+class StudyRateLimiter:
+    def __init__(self):
+        self._requests: dict[UUID, int] = {}
+        self._minute = int(monotonic() // 60)
+        self._lock = threading.Lock()
+
+    def consume(self, user_id: UUID) -> None:
+        with self._lock:
+            minute = int(monotonic() // 60)
+            if minute != self._minute:
+                self._requests.clear()
+                self._minute = minute
+            count = self._requests.get(user_id, 0)
+            if count >= 8:
+                raise RateLimitExceededException("Study Lab limit reached. Try again in a minute.")
+            self._requests[user_id] = count + 1
+
+
+study_rate_limiter = StudyRateLimiter()

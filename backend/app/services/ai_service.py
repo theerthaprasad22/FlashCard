@@ -19,37 +19,56 @@ MODEL_CHAIN = [
 _FENCE_RE = re.compile(r"```json", re.IGNORECASE)
 
 
+class AIUnavailableError(RuntimeError):
+    pass
+
+
 def call(system_prompt: str, user_message: str) -> str:
-    combined_prompt = (
-        f"{system_prompt}\n\n"
-        "CRITICAL: Return ONLY a raw JSON array. No markdown, no conversational text.\n\n"
-        f"{user_message}"
-    )
+    response_json = _generate({
+        "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_message}"}]}],
+    }, MODEL_CHAIN, timeout=60.0)
+    return _extract_and_clean_text(response_json)
 
-    body = {
-        "contents": [
-            {"parts": [{"text": combined_prompt}]}
-        ]
-    }
 
-    last_error = None
-    for model in MODEL_CHAIN:
-        try:
-            logger.info("Attempting generation with model: %s", model)
-            url = f"{GEMINI_BASE_URL}/v1/models/{model}:generateContent"
-            with httpx.Client(timeout=60.0) as client:
-                resp = client.post(url, params={"key": settings.gemini_api_key}, json=body)
-                resp.raise_for_status()
-                response_json = resp.json()
+def study_text(system_prompt: str, contents: list[dict], *, max_tokens: int) -> str:
+    models = list(dict.fromkeys((settings.gemini_model, *MODEL_CHAIN)))
+    response_json = _generate({
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {"maxOutputTokens": max_tokens},
+    }, models, timeout=18.0, version="v1beta")
+    try:
+        parts = response_json["candidates"][0]["content"]["parts"]
+        answer = "\n".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
+        if answer.strip():
+            return answer.strip()
+    except (KeyError, IndexError, TypeError):
+        pass
+    raise AIUnavailableError("The AI did not return a usable answer. Try rephrasing your request.")
 
-            logger.info("Success! Generated response using %s", model)
-            return _extract_and_clean_text(response_json)
 
-        except Exception as e:  # noqa: BLE001 - mirror the broad catch in the Java version
-            last_error = e
-            logger.warning("Model %s failed (%s). Trying next available model...", model, e)
+def _generate(body: dict, models: list[str], *, timeout: float, version: str = "v1") -> dict:
+    if not settings.gemini_api_key.strip():
+        raise AIUnavailableError("Set GEMINI_API_KEY on the backend to use AI features.")
 
-    raise RuntimeError("CRITICAL: All verified AI models in the fallback chain failed.") from last_error
+    with httpx.Client(timeout=timeout, headers={"x-goog-api-key": settings.gemini_api_key}) as client:
+        for model in models:
+            url = f"{GEMINI_BASE_URL}/{version}/models/{model}:generateContent"
+            try:
+                response = client.post(url, json=body)
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                logger.warning("Gemini model %s returned HTTP %d", model, status)
+                if status in (401, 403):
+                    raise AIUnavailableError("Gemini rejected the backend's credentials.") from None
+            except (httpx.RequestError, ValueError) as exc:
+                logger.warning("Gemini model %s failed: %s", model, type(exc).__name__)
+                if version == "v1beta":
+                    break
+
+    raise AIUnavailableError("Gemini is temporarily unavailable. Please try again shortly.")
 
 
 def _extract_and_clean_text(response_json: dict) -> str:

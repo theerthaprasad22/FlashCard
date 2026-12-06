@@ -54,6 +54,11 @@ def _process_deck_async(deck_id: UUID, file_bytes: bytes) -> None:
     db = SessionLocal()
     try:
         text = pdf_extraction_service.extract_text(file_bytes)
+        deck = db.get(Deck, deck_id)
+        if deck is None:
+            return
+        deck.source_text = text
+        db.commit()
         card_generation_service.generate_cards(db, deck_id, text)
         _update_deck_status(db, deck_id, "READY")
         _generate_flashcard_pdf(db, deck_id)

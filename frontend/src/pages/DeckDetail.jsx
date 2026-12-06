@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import confetti from 'canvas-confetti'
 import api from '../api/axios'
 import Spinner from '../components/Spinner'
+import StudyLab from '../components/StudyLab'
 
 /* ── constants ─────────────────────────────────────────────────────────────── */
 const CAT = {
@@ -106,7 +107,7 @@ export default function DeckDetail() {
     if (!drag.active) return
     setDrag(prev => ({ ...prev, x: e.clientX - prev.startX }))
   }
-  const onPointerUp = (e) => {
+  const onPointerUp = () => {
     if (!drag.active) return
     if (drag.x > 120) { goNext() }      // Swiped right -> Next
     else if (drag.x < -120) { goPrev() } // Swiped left -> Prev
@@ -145,6 +146,7 @@ export default function DeckDetail() {
   useEffect(() => {
     if (tab !== 'flashcard') return
     const h = (e) => {
+      if (e.target.closest?.('button, a, input, textarea, select, [contenteditable]')) return
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') goNext()
       if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   goPrev()
       if (e.key === ' ')  { e.preventDefault(); setFlipped(f => !f) }
@@ -207,24 +209,20 @@ export default function DeckDetail() {
         </div>
 
         {/* ── Tabs ── */}
-        <div style={{ display:'flex', gap:6, borderBottom:'3px solid var(--border)', marginBottom:36 }}>
+        <div className="deck-view-tabs" aria-label="Deck views" role="group">
           {[
             { key:'flashcard', icon:'⚡', label:'Flashcards' },
             { key:'list',      icon:'📋', label:'All Cards'  },
             { key:'graph',     icon:'🔗', label:'Graph'      },
+            { key:'lab',       icon:'✦', label:'Study Lab'  },
           ].map(t => (
-              <button key={t.key} onClick={() => setTab(t.key)} style={{
-                padding:'14px 24px', background:'none', border:'none', cursor:'pointer',
-                fontFamily:'var(--font-display)', fontWeight:800, fontSize:'1.1rem',
-                color: t.key===tab ? 'var(--primary-dark)' : 'var(--text-sub)',
-                borderBottom: t.key===tab ? '4px solid var(--primary)' : '4px solid transparent',
-                marginBottom:-3, transition:'all 0.15s',
-                display:'flex', alignItems:'center', gap:8,
-              }}>
-                <span style={{ fontSize:'1.3rem' }}>{t.icon}</span> {t.label}
+              <button key={t.key} type="button" aria-pressed={t.key === tab} onClick={() => setTab(t.key)}>
+                <span aria-hidden="true">{t.icon}</span> {t.label}
               </button>
           ))}
         </div>
+
+        <StudyLab key={id} deckId={id} active={tab === 'lab'} />
 
         {/* ════════════════════════════════════════════
           FLASHCARD MODE

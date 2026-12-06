@@ -2,6 +2,16 @@
 
 An AI-powered spaced repetition flashcard platform built for Recall AI. Upload a PDF, and the engine automatically generates structured flashcards using the Gemini AI API, then schedules your study sessions using the SM-2 algorithm — with a unique Topology Gate that enforces correct learning order.
 
+## Study Lab
+
+Open a deck and select **Study Lab**.
+
+- **AI Tutor** answers questions and handles follow-ups using the deck's material.
+- **Practice** quizzes you one question at a time and gives feedback on each answer.
+- **Revision Notes** generates an overview, key concepts, and self-check questions. Notes are saved to the deck and can be downloaded as a text file.
+
+The backend needs `GEMINI_API_KEY` and applies migration V13 on startup. New decks save up to 60,000 characters of extracted PDF text. Older decks use their flashcards as the source. Study Lab sends the source material and prompts to Gemini when you ask for an answer or generate notes. Chat history stays in the open deck view.
+
 ---
 
 ## Architecture
@@ -136,6 +146,8 @@ docker-compose up --build
 | GET | `/api/decks/{id}` | ✓ | Get deck details |
 | DELETE | `/api/decks/{id}` | ✓ | Delete deck |
 | GET | `/api/decks/{id}/pdf` | ✓ | Download generated flashcard PDF |
+| GET / POST | `/api/decks/{id}/study-notes` | ✓ | Read saved notes or generate them on demand |
+| POST | `/api/decks/{id}/study-chat` | ✓ | Chat with the tutor or practice coach |
 | GET | `/api/decks/{id}/cards` | ✓ | List AI-generated cards |
 | GET | `/api/decks/{id}/graph` | ✓ | Prerequisite dependency graph |
 | GET | `/api/decks/{id}/test` | ✓ | Get MCQ test for a deck |
@@ -165,4 +177,6 @@ Migrations live in `backend/db/migration/` as plain SQL files (`V<N>__descriptio
 | V9 | Fix difficulty column type |
 | V10 | Create test_sessions table |
 | V11 | Add PDF columns to decks |
+| V12 | Fix test session score type |
+| V13 | Store extracted PDF text and saved revision notes |
 | V12 | Fix test_sessions score_pct type |

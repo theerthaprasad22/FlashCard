@@ -6,7 +6,7 @@ from sqlalchemy import (
     LargeBinary, UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 
 from app.database import Base
 
@@ -58,6 +58,8 @@ class Deck(Base):
     status = Column(String(20), nullable=False, default="PROCESSING")  # PROCESSING | READY | FAILED
     pdf_data = Column("pdf_data", LargeBinary)
     pdf_generated_at = Column("pdf_generated_at", DateTime(timezone=True))
+    source_text = deferred(Column(Text))
+    study_notes = deferred(Column(Text))
 
     user = relationship("User")
 

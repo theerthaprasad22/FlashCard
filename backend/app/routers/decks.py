@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.exceptions import DeckNotFoundException
 from app.models import User
-from app.ratelimit import rate_limiter
+from app.ratelimit import rate_limiter, study_rate_limiter
 from app.schemas.card import CardResponse, GraphResponse
 from app.schemas.deck import DeckResponse, DeckSummaryResponse
+from app.schemas.study_lab import StudyChatRequest, StudyChatResponse, StudyNotesResponse
 from app.security import get_current_user
-from app.services import deck_service, dependency_graph_service
+from app.services import deck_service, dependency_graph_service, study_lab_service
+from app.services.ai_service import AIUnavailableError
 from app.models import Card, Deck
 
 router = APIRouter(prefix="/api/decks", tags=["decks"])
@@ -112,3 +114,38 @@ def get_cards(deck_id: UUID, db: Session = Depends(get_db), user: User = Depends
 @router.get("/{deck_id}/graph", response_model=GraphResponse)
 def get_graph(deck_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return dependency_graph_service.build_graph(db, deck_id, user.id)
+
+
+@router.get("/{deck_id}/study-notes", response_model=StudyNotesResponse)
+def get_study_notes(deck_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    deck = deck_service.get_deck(db, deck_id, user.id)
+    return StudyNotesResponse(notes=deck.study_notes, source="pdf" if deck.source_text else "flashcards")
+
+
+@router.post("/{deck_id}/study-notes", response_model=StudyNotesResponse)
+def create_study_notes(deck_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    deck = deck_service.get_deck(db, deck_id, user.id)
+    source = "pdf" if deck.source_text else "flashcards"
+    notes = deck.study_notes
+    if notes is None:
+        study_rate_limiter.consume(user.id)
+        try:
+            notes = study_lab_service.generate_notes(db, deck)
+        except AIUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return StudyNotesResponse(notes=notes, source=source)
+
+
+@router.post("/{deck_id}/study-chat", response_model=StudyChatResponse)
+def study_chat(
+    deck_id: UUID, request: StudyChatRequest,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    deck = deck_service.get_deck(db, deck_id, user.id)
+    source = "pdf" if deck.source_text else "flashcards"
+    study_rate_limiter.consume(user.id)
+    try:
+        answer = study_lab_service.chat(db, deck, request)
+    except AIUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return StudyChatResponse(answer=answer, source=source)
